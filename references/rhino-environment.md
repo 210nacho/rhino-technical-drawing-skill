@@ -93,3 +93,12 @@
 ## Performance
 - Make2D on detailed models can produce more than 1000 curves per view and take ~35 s per view; the MCP tool timeout
   can be shorter than that. Run step by step and poll for the log point instead of retrying.
+
+## Dimension API notes (v2)
+- `LinearDimension.TextPosition` is measured in the dimension's own `dim.Plane` (its origin moves to the first
+  definition point), not in the plane passed to `Create`: convert with `dim.Plane.ClosestParameter`.
+- `ObjectTable.AddOrdinateDimension` needs more arguments in IronPython; `sc.doc.Objects.Add(dim, attributes)` works.
+- `DimensionStyle.CenterMarkStyle` is the enum; the settable property is `CenterMarkType`.
+- `BrepFace.NormalAt` already follows the face orientation (no need to flip by `OrientationIsReversed`).
+- Exploding a dimension (`Dimension.Explode()`) gives its lines and a `TextEntity`: that is how the clash check
+  gets the text rectangle.

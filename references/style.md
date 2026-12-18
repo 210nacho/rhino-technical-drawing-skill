@@ -34,7 +34,7 @@ If a layer already exists, its color and weight are kept (except when `set_fill_
 ## Look
 - Isometric, clean lines, no real shading: volume comes from flat tones.
 - Thick silhouettes and outer contours, thin interior edges.
-- Thin gray dimensions; no colored dimensions.
+- Dimensions thin and gray on boards (`presentation`), black with arrows on shop drawings (`technical`); never colored.
 - White faces are simply the background.
 - Top faces are the lightest. Some boards leave the top rim of thin-walled parts (e.g. the edge of a box with a lid)
   white instead; confirm if in doubt.
@@ -94,10 +94,53 @@ added to `Outline`. Open-ended gaps (between chair legs, under an arch) are alre
 Limitations: meshes are ignored ("unsupported" in the log); a loose (non-block) rotated object uses world axes.
 
 ## Dimensions
-- **Layer and color:** `Dimensions` (gray 120,120,120), thin lines, text in the same gray.
-- **Style** `TD Dims <text height>` (a copy of `Millimeter Architectural` if it exists, Arial): text **inside** the
-  line (`InDimLine`, centered; the line breaks around the text), rotated 90 degrees on vertical dimensions. One
-  decimal, trailing zeros removed (90, 1103.7). Decimal separator from `STYLE` ("." by default).
+### Two looks (`STYLE["dim_mode"]`, stored in the document as `td_dim_mode`)
+| | `presentation` (default) | `technical` (`STYLE_TECHNICAL`) |
+|---|---|---|
+| Color (layer `Dimensions`) | gray 120,120,120 | black |
+| Ends | short bars, no extension lines | filled arrows (`SolidTriangle`), extension lines to the object |
+| Decimal separator | `.` | `,` (ISO) |
+| Text height | 2 % of the job's largest drawing | 2.5 % |
+Short segments use a `<style> tight` copy with dots instead of arrows (ISO 129-1 allows dots where space is short).
+Centre marks of radial dimensions are off (`CenterMarkType = None`).
+
+### What gets dimensioned (`features=True`, default)
+Everything is read from the 3D breps of the job, in three passes:
+1. **What each view shows.**
+   - Cylindrical faces (`TryGetCylinder`) are grouped by axis line + radius. Twelve 30-degree sectors sampled on the
+     face: all 12 = whole circle; 6 or more = half circle (has a centre worth locating); fewer = fillet.
+     Convex vs concave from the face normal (`BrepFace.NormalAt` already follows the face orientation).
+   - A circle counts as shown face-on only if the Make2D drawing really has an arc/circle there (hidden ones are not).
+   - A convex whole cylinder counts as shown lengthwise if two silhouette lines at +-r are in the drawing.
+   - Planar faces square to a world axis give "levels"; a level counts in a view only if the drawing shows it as an
+     edge-on line. Both straight sides of a slot or rounded end (centre +- r) are removed: the arc gives them.
+2. **Where each thing goes** (`dim_view_pref`: front, top, right, left, back): holes and arcs in the first view that
+   shows them face-on; shafts first lengthwise. Each world axis gets its chain in the first view that shows levels on
+   it, and its overall size in that same view. An outer round diameter (a turned part) cancels the overall sizes of
+   the two axes across it.
+3. **Draw**, per view, rows from the drawing outwards (below = widths, left = heights, `dim_offset_mult` 4.5 text
+   heights to the first row, 2.6 between rows):
+   - chain of steps (longest segment auxiliary, `(<>)`),
+   - positions of hole / slot-end centres from the reference edge (`baseline`; `chain`; more than
+     `dim_ordinate_after` = 4 values -> ordinates, one row with leaders spread 1.5 text heights apart),
+   - overall size.
+   Then diameters (`n× Ø<>`) and radii (`n× R<>`): the leader tries 13 directions (or each arc of the group) and keeps
+   the first whose text and leader touch nothing. Small circles put their text outside the drawing, big ones inside.
+   Shaft diameters are linear dimensions across the silhouettes at mid length, text `Ø<>`.
+   Extension lines start on real points of the drawing (a rounded corner doesn't leave them floating), with the
+   measured coordinate snapped to the box side so values stay exact.
+4. **Clashes** (`_declutter`): every new dimension is exploded into segments + text rectangles. A linear text crossed
+   by any other line (other dimensions, the drawing) or touching another text slides along its line (0.5, 0.3, 0.7...
+   of the span), then moves 1.1 text heights beside it. Left as is and logged (`still crowded`) if nothing works.
+- Parts mostly not square to the world axes (< 60 % of planar area facing an axis): no hole positions (they would be
+  measured against the bounding box). Chains still use the square faces (a chair with tilted slats keeps its legs).
+- `features=False` gives the v1 behaviour: overall size per view, optional `chain=True` partials from the 2D lines.
+
+### On request (`add_dimension`)
+Object names, ids or points; `near` / `center` / `far`; first view that shows the axis; one row outside everything
+already on that side; tagged `td_manual` with the request itself, so `dimensions(redo=True)` places it again.
+
+### Style details
 - **Ends (`STYLE["dim_ends"]`):**
   - `"bars"` (default): no arrows; a short bar across each end of the dimension line, sticking out
     `dim_bar_frac` (0.5) text heights on each side, so the dimension reads like an H with short legs and floats
@@ -107,15 +150,47 @@ Limitations: meshes are ignored ("unsupported" in the log); a loose (non-block) 
   - `"dots"`: small dot terminators (1/3 of the text height, inside), no extension lines.
   - `"classic"`: `dim_arrow` terminators (e.g. `"Tick"`) with full extension lines (offset ~0.4 and overshoot ~0.2
     text heights). Heavier on presentation boards.
-- **Text size:** 2 % of the largest drawing **of each job** (same in every view of one model; a small model in the
-  same file as a big one gets its own, smaller style `TD Dims <h>`).
-- **Overall only by default** (width below, height on the left); chained partials with `chain=True`.
-- **Chained (optional):** level 1 (4.5 text heights from the drawing) with partials; level 2 (2.6 heights further) with the overall.
-- **Intermediate points:** taken from straight horizontal (for heights) or vertical (for widths) lines at least 20 %
-  of the other side long, merged, no segments under 0.8 % of the largest side; more than 10 per axis -> overall only.
-- **Diameter:** `diam={(job, view, "w"): True}` prefixes a diameter sign. Not auto-detected.
-- `override={(job, view, "w"|"h"): "text"}` replaces the overall text without touching the drawing.
+- **Text size:** a fraction of the largest drawing **of each job** (same in every view of one model; a small model in
+  the same file as a big one gets its own, smaller style `TD Dims <h>` / `TD Dims T <h>`, named with 2 decimals).
+- `override={(job, view, "w"|"h"): "text"}` replaces an overall text without touching the drawing.
 - Non-isometric views only.
+
+## Line weights in technical mode
+- ISO 128: visible edges thick, everything else thin. With technical dimensions, Make2D curves whose samples all
+  lie (0.15 mm) on a visible edge of Rhino's `HiddenLineDrawing` (tangent edges off) move to `Visible Edges`
+  (0.40 mm, as the outline); tangent edges of fillets and seams stay on `Lines` (0.13 mm). Presentation mode moves
+  them back. Done after the dimensions of each run.
+
+## Centre and hidden lines
+- Layers `Center Lines` and `Hidden Lines` (black, 0.18 mm) with the skill's linetypes `TD Center` (8 dash, 1.5 gap,
+  1 dot, 1.5 gap mm on paper) and `TD Hidden` (3 dash, 1.5 gap). Patterns are scaled per object
+  (`LinetypePatternScale` = model mm per paper mm: text height / 3.5 mm, or the sheet scale).
+- Crosses: one per centre of whole circles seen face-on (concentric circles share it), half-length = biggest radius
+  + 3 mm (paper), drawn as four arms from the centre so they cross on long dashes. Axes: whole cylinders lengthwise,
+  convex with both silhouettes shown (shafts, pins) or any when the view has hidden lines (holes); collinear pieces
+  joined; 3 mm past each end; two halves from the middle.
+- After all dimensions of a view are placed, centre lines are interrupted where a dimension text sits on them
+  (gap 0.3 x text height).
+- Hidden lines: Rhino's `HiddenLineDrawing` per view (tangent edges off), segments with Hidden visibility moved onto
+  the drawing by matching the visible bounding box; bits shorter than 0.5 mm on paper are dropped.
+- Both carry `td_aux` ("center"/"hidden") besides the view tag: they move with their view but are never drawing lines
+  (no levels, extremes, fills or sheet alignment from them); dimension texts and leaders treat them as obstacles.
+
+## Sheet (`sheet()`)
+- Paper ISO 216 landscape (A4 297x210 ... A0 1189x841) drawn at the chosen scale in model space: a thin paper edge,
+  a wide border (layer `Sheet::Frame`, 0.7 mm) 20 mm from the left edge and 10 mm from the others (ISO 5457).
+- Scale from ISO 5455: 10:1, 5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20, 1:50, 1:100, 1:200, 1:500. Tried from the largest:
+  at each one the job's dimensions are redone with `sheet_text_mm` (3.5 mm) text on paper and the layout is checked
+  against the area inside the border above the title block (border minus 46 mm).
+- First angle (ISO 128-3 / ISO 5456-2): front view in the middle, top view below it (same X), right side view on its
+  left and left side view on its right (same height), 12 mm (paper) between views. The isometric goes in the free
+  lower-left corner (below the side view, left of the top view) or, without those views, on the right.
+- Under each view: its name in capitals (3.5 mm) and the scale (2.5 mm); the isometric says REFERENCE. 15 mm are
+  kept under every view for this.
+- Title block 180 x 40 mm at the lower right (ISO 7200 fields): title + drawing number; material, general tolerance,
+  units, scale; owner, author, date, sheet n/N and the first-angle symbol (truncated cone: front view with the big
+  end on the left, end view with two circles to its right). Labels 1.8 mm, values 3.5 mm, title 5 mm.
+- Everything drawn is tagged `td_sheet=<job>` on `Sheet::Lines` / `Sheet::Frame`; the job's print frames are removed.
 
 ## Layout
 - Rows = jobs (each model or configuration); columns = views in the requested order (isometric, front, top, side).

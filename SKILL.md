@@ -1,14 +1,20 @@
 ---
 name: rhino-technical-drawing
-description: "Turns 3D models in Rhino into clean technical drawings with Make2D: thick outer outline and thin inner lines, fills in three tones where every 3D face keeps the same tone in every view (top light, front medium, sides dark, gradients on curved faces that turn), any base color, thin gray dimensions on orthographic views and equal-size white print frames that keep the scale on export. Use it whenever someone asks for isometric views, elevations, plans, sections-style line drawings, hatches/fills, dimensions or drawings for presentation boards from a Rhino model, even if they don't mention Make2D."
+description: "Turns 3D models in Rhino into clean drawings with Make2D: thick outer outline and thin inner lines, fills in three tones where every 3D face keeps the same tone in every view (top light, front medium, sides dark, gradients on curved faces that turn), any base color, dimensions read from the 3D model (diameters, radii, hole positions, thicknesses and steps, chains for furniture, ordinates for hole patterns, each value once, no overlapping texts) in a gray presentation style or a black ISO-style technical style, dimensions on request between named parts, and equal-size white print frames that keep the scale on export. Use it whenever someone asks for isometric views, elevations, plans, line drawings, hatches/fills, dimensions or drawings for presentation boards or shop drawings from a Rhino model, even if they don't mention Make2D."
 ---
 
 # Technical drawings in Rhino
 
-Converts Rhino 3D models (blocks, polysurfaces, extrusions, surfaces) into presentation-ready technical drawings:
+Converts Rhino 3D models (blocks, polysurfaces, extrusions, surfaces) into presentation-ready drawings:
 Make2D views, a joined thick outer outline, fills in three tones decided ONCE per 3D face (so a face looks the same in
-every view), thin gray dimensions on non-isometric views, and one identical white frame per drawing so every view
-exports at the same scale.
+every view), dimensions read from the 3D model on non-isometric views, and one identical white frame per drawing so
+every view exports at the same scale.
+
+**What it is and isn't.** The views use illustrative tones. The dimensions are real: every hole, radius, step and
+overall size comes from the model, each given once; technical drawings get centre lines, and hidden lines on request.
+With `sheet()` the views go on an ISO sheet at a standard scale, in first-angle projection, with a title block: a
+solid base for a shop drawing. Say so when the user calls them "technical drawings": sections (hidden depths are not
+dimensioned), tolerances and threads must be added by them or asked for.
 
 The defaults below are the skill's house style. Any explicit instruction from the user wins.
 
@@ -53,9 +59,33 @@ The defaults below are the skill's house style. Any explicit instruction from th
     axes for loose objects.
   - Default tones are neutral grays with even perceptual steps (CIELAB L* 91 / 79 / 67 -> 229 / 196 / 163). Any base
     color works (`set_fill_color`), keeping the same three lightness levels.
-- **Dimensions:** thin, gray, a short bar across each end (the dimension reads like an H with short legs), no
-  arrows, text inside the dimension line, overall width (below) and height (left) only, on non-isometric views.
-  Isometric views never get dimensions. Other ends: `STYLE["dim_ends"] = "dots"` or `"classic"`.
+- **Dimensions, read from the 3D model** (not from the 2D lines), on non-isometric views only:
+  - **Holes / whole circles** seen face-on: one diameter per size, `4× Ø8` when repeated.
+  - **Shafts, pins** (convex cylinders): diameter across the part in the lengthwise view (turned-part style).
+  - **Arcs** (fillets, rounded ends, slot ends): one radius per size, `4× R10`.
+  - **Positions** of holes and slot ends from the bottom-left reference edges, all from the same edge
+    (`dim_positions="baseline"`, or `"chain"`); more than 4 on one axis -> **ordinate** dimensions (one row, `0` at
+    the edge).
+  - **Steps and thicknesses**: a chain between the planar faces seen edge-on (base thickness, panel thicknesses,
+    shelf spacing, leg positions); the longest segment is shown as auxiliary `(...)` because the overall size gives it.
+  - **Overall size** of each world axis **once**, in the view that holds that axis' chain (skipped when an outer round
+    diameter already gives it).
+  - **Every value once** across the views (ISO 129-1); a feature goes in the first view of `front, top, right, left,
+    back` that shows it clearly. A side view with nothing new stays without dimensions: that is correct, not a bug.
+  - **No clashes:** short segments get dots instead of arrows and their text outside; texts crossed by a line or
+    touching another text are slid along their line or moved beside it; diameters and radii try several leader
+    directions. The log reports `still crowded` texts to check by hand.
+  - **Look:** `presentation` (default: thin gray, short bars at the ends) or `technical` (black, filled arrows,
+    extension lines, decimal comma, ISO-like). The mode is stored in the document. Technical also applies ISO 128
+    line weights: every real visible edge moves to the thick `Visible Edges` layer, tangent edges of fillets stay thin.
+  - **Decimals:** whole mm for objects of 300 mm or more (furniture), one decimal for small parts
+    (`STYLE["dim_decimals"]="auto"`). A chain's auxiliary `(...)` value is the overall size minus the other rounded
+    segments, so every printed chain adds up.
+  - **Tiny steps:** neighbouring segments too short for their text inside a chain are joined (35 | 20 | 35 -> 90) and
+    the log says how many; offer those details as dimensions on request. A chain whose edge lines come down from the
+    top (a slot) is placed above the drawing.
+  - **Parts not square to the world axes** (e.g. rotated 30 degrees in plan) get diameters, radii and overall sizes
+    only, and the log says so: suggest rotating the part square to the views.
 - **Print frames:** `TD_Print_<job>_<view>` on `Print Frames`, all the same size, each centered on its drawing. When
   frames already exist, only the missing ones are added (same size, in free space below); if new drawings don't fit
   that size the log warns, and `print_frames(redo=True)` (ask first: it re-lays out every drawing) equalizes them.
@@ -72,7 +102,8 @@ has a question tool) covering only what the user hasn't already said:
 1. **Views:** which ones? Offer `iso_SE + front + top + right` (recommended), or let them pick from
    isometric SE/SW/NE/NW, front, back, top, right, left.
 2. **Fills (hatches):** with or without? (Recommended: with.)
-3. **Dimensions (overall width and height on non-isometric views):** with or without? (Recommended: with.)
+3. **Dimensions:** none, **presentation** (thin gray, recommended for boards) or **technical** (black, arrows,
+   ISO-like, for shop drawings)?
 
 Skip any question the request already answers ("lines only", "front and top with dimensions"...). If the user says
 "you choose" / "defaults", use the recommended answers without asking again. Print frames are always made unless the
@@ -84,7 +115,20 @@ Interpret casual wording without asking (users may write in any language):
 - **Views:** plan / top / "planta" -> `top` | front / elevation / "frontal" -> `front` | back / rear -> `back` |
   right side -> `right` | left side -> `left` | "iso" with no direction -> `iso_SE`.
 - **Options:** "no hatch" / "lines only" -> `with_fills=False` | "no dimensions" -> `with_dimensions=False` |
-  "no frames" -> `with_frames=False` | "chained dimensions" -> `chain=True`.
+  "no frames" -> `with_frames=False` | "technical / for fabrication / black dimensions" -> `mode="technical"` |
+  "gray dimensions / for the board" -> `mode="presentation"` | "only overall dimensions" -> `features=False` |
+  "chained hole positions" -> `positions="chain"`.
+- **Hidden lines / líneas ocultas / show the hole through the plate** -> `td.hidden_lines(job, views=[...])`, then
+  `td.dimensions(redo=True)`. **No centre lines** -> `STYLE["center_lines"] = False` before dimensioning.
+- **Sheet / plano / lámina / title block / for the workshop / to print at scale** -> `td.sheet(job, info=...)` after
+  the drawings and dimensions (ask for title, drawing number, material and author if not given; never invent a
+  material or a tolerance: leave "-" or the default and say so).
+- **Dimensions on request** -> `td.add_dimension(a, b, ...)` with object names from the model (read them first with
+  the object listing):
+  - "the gap between these two legs" -> `add_dimension("Leg 1", "Leg 2")` (clear gap, `ref="near"`)
+  - "centre to centre of the legs" -> `ref="center"`; "outside to outside" -> `ref="far"`
+  - "seat height" -> `add_dimension((x, y, 0), "Seat", axis="z", ref="far")` (a floor point and the part)
+  - "distance between these two holes" -> two 3D points (hole centres), `ref="center"`, `view=` the view that shows them.
 - **Colors:** "in blue" / "red tones" / a color name or RGB -> `set_fill_color((r, g, b))` then `fills(redo=True)` |
   "stronger / more saturated colors" -> add `lightness=(85, 70, 55)` | "back to gray" -> `set_fill_color(None)`.
 - **Face tone fixes:** "this face should be front / darker / lighter" -> fix it in the analysis preview with
@@ -135,7 +179,7 @@ td.run_all(["iso_SE", "front", "top", "right"], job_name="A")
 If `imp` is missing (newer CPython), use
 `importlib.util.spec_from_file_location` + `module_from_spec` + `spec.loader.exec_module` with the same path.
 
-### API (`VERSION = "2.2"`)
+### API (`VERSION = "2.0"`, public v2)
 - `td.analyze(preview=True)`: classifies every face of the selection (or every visible 3D object) once and stores it
   in `td_faces`. With `preview=True` it hides the sources and shows colored face copies on
   `Technical Drawing::Analysis Preview` as a **classification map** (blue = top, green = front, purple = sides,
@@ -143,8 +187,9 @@ If `imp` is missing (newer CPython), use
 - `td.set_face_tone(tone)`: forces `"top"`, `"front"`, `"side"` or `"grad"` on the faces **selected in the preview**
   (`None` = back to automatic). Stored in `td_faces_fix`, which always wins over the analysis.
 - `td.preview_off()`: removes the preview and shows the sources again (make2d and fills also do it automatically).
-- `td.run_all(views, job_name="A", job_gap=None, with_fills=True, with_dimensions=True, with_frames=True, override=None, chain=False, diam=None)`:
-  full pipeline (layers -> make2d -> lines -> fills -> dimensions -> print_frames). Faces never analyzed are classified on the fly.
+- `td.run_all(views, job_name="A", job_gap=None, with_fills=True, with_dimensions=True, with_frames=True, override=None, chain=False, diam=None, features=None, positions=None, once=None, mode=None)`:
+  full pipeline (layers -> make2d -> lines -> fills -> dimensions -> print_frames). Faces never analyzed are classified
+  on the fly. Dimension options as in `dimensions()`; it only dimensions jobs that have no dimensions yet.
 - `td.make2d(views, job_name="A", job_gap=None, gap_frac=0.25)`: projects the views and restores the camera.
 - `td.lines(cluster_tol=None, only=None, holes=False)`: joined outline on `Outline` (outer contour + see-through
   openings), every curve on `Lines`. `holes=True` also thickens every inner loop, see-through or not. The log shows
@@ -158,10 +203,40 @@ If `imp` is missing (newer CPython), use
   keeping its hue and using the lightness levels (default L* 91 / 79 / 67, the soft look; `(85, 70, 55)` gives
   stronger colors). Solid fills follow at once; run `fills(redo=True)` to rebuild the gradients (their colors are
   stored in the hatch).
-- `td.dimensions(text_frac=None, off_mult=None, redo=False, override=None, chain=False, diam=None)`:
-  - `override={(job, view, "w"|"h"): "1500"}` replaces the overall dimension text.
-  - `diam={(job, view, "w"|"h"): True}` prefixes the overall dimension with a diameter sign (not auto-detected).
-  - `chain=True` adds a first level of chained partial dimensions.
+- `td.dimensions(text_frac=None, off_mult=None, redo=False, override=None, chain=False, diam=None, features=None, positions=None, once=None, mode=None)`:
+  - `features=True` (default): the feature dimensions described above. `features=False`: v1 behaviour (overall
+    size per view, plus `chain=True` partials taken from the 2D lines).
+  - `positions="baseline"` (default) or `"chain"`; `once=False` repeats overall sizes in every view.
+  - `mode="presentation"` or `"technical"` (remembered in the document; `td.set_dim_mode(mode)` sets it alone).
+  - A job that already has dimensions is skipped unless `redo=True` (then they are rebuilt; dimensions added with
+    `add_dimension` are placed again outside the new rows).
+  - `override={(job, view, "w"|"h"): "1500"}` replaces an overall dimension text; `diam=...` prefixes it with Ø.
+- **Centre lines** (automatic with technical dimensions, `STYLE["center_lines"]`): a long-dash-dot cross on every
+  whole circle seen face-on and an axis along shafts and pins, on `Technical Drawing::Center Lines`. They are rebuilt
+  with the dimensions.
+- `td.hidden_lines(job=None, views=None, redo=False)`: hidden edges as thin dashed lines on
+  `Technical Drawing::Hidden Lines` for the given views (e.g. `views=["front"]`). ISO: only where they clarify (a
+  hole through a plate, a counterbore, a slot); in furniture they usually clutter, so offer them per view. Run
+  `td.dimensions(redo=True)` afterwards so holes seen from the side get their axis and texts avoid the dashes.
+- `td.sheet(job="A", size=None, scale=None, info=None, lang="en", iso=True)`: a **drawing sheet** for one job:
+  - ISO paper (`A4`..`A0`, default `STYLE["sheet_size"]` = A3) drawn in model space at a standard scale (ISO 5455:
+    10:1 ... 1:1 ... 1:500). Without `scale` it picks the largest scale that fits WITH the dimensions at
+    `sheet_text_mm` (3.5 mm) on paper, redoing that job's dimensions for it; `scale=20` forces 1:20.
+  - Views moved into a **first-angle** layout (ISO 128-3): top view below the front, right side view on its left,
+    left side view on its right, isometric in the free lower-left corner as a reference.
+  - ISO 7200 title block (title, drawing number, material, general tolerance, units, scale, owner, author, date,
+    sheet) with the first-angle symbol; a title and the scale under each view (isometric: "reference").
+  - `info={"title":..., "number":..., "material":..., "tolerance":..., "owner":..., "author":..., "date":..., "sheet":...}`
+    (missing fields print "-"; tolerance defaults to `STYLE["sheet_tolerance"]`, ISO 2768-m); `lang="es"` for Spanish.
+  - Replaces the job's print frames; run it again to rebuild. Print each sheet at the scale it shows on the paper
+    size it names. If the log says the views use little of the sheet, offer the next paper size.
+- `td.add_dimension(a, b, axis=None, ref="near", view=None, job=None, side=None, text=None, mode=None)`: one dimension
+  on request. `a`, `b`: object names, object ids or 3D points `(x, y, z)`. `ref`: `"near"` clear gap between the
+  facing sides, `"center"` centre to centre, `"far"` outside to outside. `axis`: `"x"`, `"y"`, `"z"` (default: the
+  direction from a to b). `view`: default the first view that shows that axis. `side`: `"below"`/`"above"`,
+  `"left"`/`"right"`. Always placed outside the existing dimensions; `text` replaces the value (`<>` = measured).
+  A size that already follows from the automatic dimensions comes out as auxiliary `(...)` (the log says so): tell
+  the user it is a reference value, not a second requirement.
 - `td.print_frames(margin_frac=None, gap_frac=None, round_to=None, redo=False)`: equal frames centered on each drawing
   (dimensions included), arranged as a grid.
 - `td.label(mapping=None, cluster_tol=None, source_job=None)`: without `mapping`, lists untagged drawings with an index;
@@ -200,4 +275,9 @@ for good; for one-off changes use the function arguments.
    It removes the preview by itself.
 4. Read the log: get the selected object (the `TD_LOG` point), read its user text `log`, then delete the point.
 5. Reply in the user's language, short (4-5 lines max): views and counts created, assumptions made (units, skipped
-   parts, gradients) and ask for a visual check, especially fill tones and dimension placement.
+   parts, gradients) and ask for a visual check, especially fill tones and dimension placement. Mention any
+   `still crowded` texts and any `NOT square to the world axes` warning from the log.
+6. If the drawings are for fabrication, offer `td.sheet()` (one sheet per job) with the title block data.
+7. Offer dimensions on request for what matters to the design and is not automatic (clearances between parts, seat
+   or work heights) and remind that hidden features (counterbore depth, recessed plinth) need a section, which the
+   skill doesn't draw.
